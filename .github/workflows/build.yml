@@ -16,7 +16,7 @@ jobs:
       - name: Install Android build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y aapt apksigner zipalign android-sdk-build-tools android-sdk-platform-23
+          sudo apt-get install -y aapt apksigner zipalign android-sdk-build-tools android-sdk-platform-23 dalvik-exchange
       - name: Build
         run: |
           BUILD_TOOLS="$(dirname "$(find /usr/lib/android-sdk/build-tools -name dx | head -n1)")"
