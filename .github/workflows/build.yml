@@ -8,8 +8,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -19,9 +19,11 @@ jobs:
           sudo apt-get install -y aapt apksigner zipalign android-sdk-build-tools android-sdk-platform-23
       - name: Build
         run: |
-          BUILD_TOOLS=/usr/lib/android-sdk/build-tools/29.0.3 \
-          ANDROID_JAR=/usr/lib/android-sdk/platforms/android-23/android.jar \
-          ./build.sh
+          BUILD_TOOLS="$(dirname "$(find /usr/lib/android-sdk/build-tools -name dx | head -n1)")"
+          ANDROID_JAR="$(find /usr/lib/android-sdk/platforms -name android.jar | head -n1)"
+          echo "BUILD_TOOLS=$BUILD_TOOLS"
+          echo "ANDROID_JAR=$ANDROID_JAR"
+          BUILD_TOOLS="$BUILD_TOOLS" ANDROID_JAR="$ANDROID_JAR" ./build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: bilihd-portrait-apk
