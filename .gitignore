@@ -1,0 +1,15 @@
+# Build output
+build/
+dist/
+*.apk
+
+# Signing material — never commit
+keystore.jks
+*.jks
+*.keystore
+
+# IDE
+.gradle/
+.idea/
+*.iml
+local.properties
