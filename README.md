@@ -1,6 +1,8 @@
 # BiliHD Portrait
 
-> 本模块完全由 **DSH（DeepSeek Harness）** 与 **DeepSeek 4.1 Flash** 开发。> 目前仍有部分功能存在问题，欢迎提交 Issue 或 PR 一起完善。
+> 本模块完全由 **DSH（DeepSeek Harness）** 与 **DeepSeek 4.1 Flash** 开发。
+>
+> 目前仍有部分功能存在问题，欢迎提交 Issue 或 PR 一起完善。
 
 一个给 **哔哩哔哩 HD**（`tv.danmaku.bilibilihd`）用的 LSPosed 模块：让平板/HD 界面在手机上以竖屏为主显示，并把几个写死的左右分栏改成上下布局。
 
