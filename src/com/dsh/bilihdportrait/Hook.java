@@ -3,6 +3,7 @@ package com.dsh.bilihdportrait;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.drawable.GradientDrawable;
 import android.content.pm.ActivityInfo;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
@@ -88,6 +89,16 @@ public class Hook implements IXposedHookLoadPackage {
     private static final int DYNAMIC_RAIL_ID = 0x7f093d4d;
     private static final int DYNAMIC_FEED_ID = 0x7f090dbd;
     private static final int DYNAMIC_DIVIDER_ID = 0x7f092e25;
+
+    /* BiliMainSearchActivity input bar. */
+    private static final String SEARCH_ACTIVITY =
+            "com.bilibili.search.main.BiliMainSearchActivity";
+    private static final String SEARCH_ROUTER_ACTIVITY =
+            "com.bilibili.search.BiliMainSearchActivityForRouter";
+    private static final int SEARCH_INPUT_OUTER_ID = 0x7f092ff5;
+    private static final int SEARCH_INPUT_BAR_ID = 0x7f092fd5;
+    private static final int SEARCH_INPUT_TEXT_ID = 0x7f092fd2;
+    private static final int SEARCH_DISCOVER_LIST_ID = 0x7f092fe5;
     private static final int LIVE_RECOMMEND_LAYOUT = 0x7f0c097f;
     private static final String LIVE_RECOMMEND_TAG = "bilihd_hide_live_recommend";
 
@@ -269,6 +280,10 @@ public class Hook implements IXposedHookLoadPackage {
 
         if ("tv.danmaku.bili.MainActivityV2".equals(name)) {
             installMineLayoutListener(activity);
+        }
+        if (SEARCH_ACTIVITY.equals(name) || SEARCH_ROUTER_ACTIVITY.equals(name)
+                || name.contains("Search")) {
+            showSearchInputBar(activity);
         }
         if (LIVE_ROOM_ACTIVITY.equals(name)
                 || LIVE_ROOM_TRANSLUCENT_ACTIVITY.equals(name)) {
@@ -498,6 +513,182 @@ public class Hook implements IXposedHookLoadPackage {
         return best;
     }
 
+
+    private static void showSearchInputBar(final Activity activity) {
+        fixSearchInputBar(activity);
+        fixSearchDiscoverList(activity);
+        final View decor = activity.getWindow().getDecorView();
+        if (decor != null) {
+            Runnable again = new Runnable() {
+                @Override
+                public void run() {
+                    fixSearchInputBar(activity);
+                    fixSearchDiscoverList(activity);
+                    View outer = activity.findViewById(SEARCH_INPUT_OUTER_ID);
+                    if (outer != null) {
+                        outer.bringToFront();
+                    }
+                }
+            };
+            decor.postDelayed(again, 350);
+            decor.postDelayed(again, 900);
+        }
+        if (decor != null && decor.getTag() == null) {
+            decor.setTag("bilihd_search_listener");
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(
+                    new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                        @Override
+                        public void onGlobalLayout() {
+                            fixSearchInputBar(activity);
+                            fixSearchDiscoverList(activity);
+                        }
+                    });
+        }
+    }
+
+    private static void fixSearchInputBar(Activity activity) {
+        try {
+            View outer = activity.findViewById(SEARCH_INPUT_OUTER_ID);
+            if (outer != null) {
+                outer.setVisibility(View.VISIBLE);
+                outer.setAlpha(1f);
+                outer.setTranslationY(0f);
+                ViewGroup.LayoutParams params = outer.getLayoutParams();
+                int height = (int) (50 * activity.getResources()
+                        .getDisplayMetrics().density);
+                if (params.height != height) {
+                    params.height = height;
+                    outer.setLayoutParams(params);
+                }
+                outer.setBackgroundColor(0xFFFFFFFF);
+            }
+            View bar = activity.findViewById(SEARCH_INPUT_BAR_ID);
+            if (bar != null) {
+                bar.setVisibility(View.VISIBLE);
+                bar.setAlpha(1f);
+                bar.setTranslationY(0f);
+                ViewGroup.LayoutParams params = bar.getLayoutParams();
+                int height = (int) (38 * activity.getResources()
+                        .getDisplayMetrics().density);
+                if (params.height != height) {
+                    params.height = height;
+                    bar.setLayoutParams(params);
+                }
+                bar.setBackgroundColor(0xFFF2F2F2);
+            }
+            View input = activity.findViewById(SEARCH_INPUT_TEXT_ID);
+            if (input == null) {
+                input = findViewByClass(activity.getWindow().getDecorView(),
+                        "OgvSearchView", 0, 2000);
+            }
+            if (input != null) {
+                revealViewAndParents(input);
+                input.setAlpha(1f);
+                input.setFocusable(true);
+                input.setFocusableInTouchMode(true);
+                input.setClickable(true);
+                input.setEnabled(true);
+                promoteSearchInput(activity, input);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "search input fix failed");
+        }
+    }
+
+
+    private static void revealViewAndParents(View view) {
+        View current = view;
+        while (current != null) {
+            current.setVisibility(View.VISIBLE);
+            current.setAlpha(1f);
+            android.view.ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+    }
+
+
+    private static void promoteSearchInput(Activity activity, View input) {
+        try {
+            if (input.isShown() && input.getHeight() > 0) {
+                return;
+            }
+            View decor = activity.getWindow().getDecorView();
+            if (!(decor instanceof ViewGroup)
+                    || decor.findViewWithTag("bilihd_search_promoted") != null) {
+                return;
+            }
+            android.view.ViewParent parent = input.getParent();
+            if (parent instanceof ViewGroup) {
+                ((ViewGroup) parent).removeView(input);
+            }
+            FrameLayout box = new FrameLayout(activity);
+            box.setTag("bilihd_search_promoted");
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(0xFFF2F2F2);
+            background.setCornerRadius(24 * activity.getResources()
+                    .getDisplayMetrics().density);
+            box.setBackground(background);
+            box.setElevation(8f);
+
+            int density = (int) activity.getResources().getDisplayMetrics().density;
+            int statusBar = 0;
+            int resId = activity.getResources().getIdentifier(
+                    "status_bar_height", "dimen", "android");
+            if (resId > 0) {
+                statusBar = activity.getResources().getDimensionPixelSize(resId);
+            }
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    48 * density);
+            params.gravity = Gravity.TOP | Gravity.START;
+            params.leftMargin = 12 * density;
+            params.rightMargin = 84 * density;
+            params.topMargin = statusBar + 8 * density;
+            ((ViewGroup) decor).addView(box, params);
+            box.addView(input, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            input.setPadding(12 * density, 0, 12 * density, 0);
+            input.setBackgroundColor(0x00000000);
+            if (input instanceof TextView) {
+                ((TextView) input).setHintTextColor(0xFF666666);
+                ((TextView) input).setTextColor(0xFF222222);
+            }
+            input.setVisibility(View.VISIBLE);
+            input.setAlpha(1f);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "promote search input failed");
+        }
+    }
+
+    private static void fixSearchDiscoverList(Activity activity) {
+        try {
+            View view = activity.findViewById(SEARCH_DISCOVER_LIST_ID);
+            if (view == null) {
+                return;
+            }
+            ClassLoader loader = view.getClass().getClassLoader();
+            Class<?> rv = Class.forName("androidx.recyclerview.widget.RecyclerView",
+                    false, loader);
+            Class<?> lm = Class.forName("androidx.recyclerview.widget.RecyclerView$LayoutManager",
+                    false, loader);
+            if (!rv.isInstance(view)) {
+                return;
+            }
+            Object current = rv.getMethod("getLayoutManager").invoke(view);
+            if (current != null
+                    && current.getClass().getName().contains("LinearLayoutManager")) {
+                return;
+            }
+            Class<?> linear = Class.forName(
+                    "androidx.recyclerview.widget.LinearLayoutManager", false, loader);
+            Object manager = linear.getConstructor(android.content.Context.class)
+                    .newInstance(activity);
+            rv.getMethod("setLayoutManager", lm).invoke(view, manager);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "search discover layout fix failed");
+        }
+    }
     private static void installMineLayoutListener(final Activity activity) {
         final View decor = activity.getWindow().getDecorView();
         if (decor == null || decor.getTag() != null) {
