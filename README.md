@@ -12,7 +12,7 @@
 
 - 首页、动态、我的、搜索等页面锁定竖屏；
 - 首页信息流强制 2 列（HD 包默认是 4 列）；
-- 视频详情页：上播放器、下简介/评论；播放器全屏时切横屏；
+- 视频详情页：上播放器、下简介/评论；播放器全屏时自动切横屏并铺满屏幕（v4.5 修复全屏底部留黑）；
 - 「我的」页：左侧导航可收起，右侧内容全宽，左上角有「侧栏 / 收起」按钮；
 - 动态页：保留左侧直播头像栏，贴左并加宽，右侧动态流占满剩余宽度；
 - 首页顶部：隐藏分类标签栏，只保留搜索框（隐藏标签后不能在这排切换分区）；
@@ -65,6 +65,7 @@ build.sh                   无 Gradle 构建脚本
 | UGC 视频页 | Hook `TheseusScreenStateService` 使用的 `ScreenState.a()`，按 `isFullscreen` 返回竖屏/横屏 |
 | 番剧页 | Hook `OGVDetailScreenStateLayoutHelper` 使用的 `ScreenState.a()` |
 | 视频详情布局 | 找到 `theseus_ancestor_layout` / 内容面板，改写 ConstraintLayout 约束为上下布局 |
+| 视频全屏 | 监听 `bbplayer_fullscreen_back` 是否存在判断全屏，切入时把播放器面板改为 `match_parent` 铺满，退出时恢复竖屏布局 |
 | 首页列数 | Hook `PegasusExtKt.b()` 返回 2 |
 | 我的页侧栏 | 改写 `bili_app_fragment_hd_mine` 左右面板宽度，按钮挂在右侧内容容器里 |
 | 动态页 | 隐藏左侧固定栏的占位、把头像栏移到最左并加宽 |

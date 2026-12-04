@@ -19,6 +19,7 @@ import android.widget.TextView;
 import android.view.Window;
 import android.view.WindowManager;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.util.WeakHashMap;
 
@@ -72,6 +73,7 @@ public class Hook implements IXposedHookLoadPackage {
     /* IDs from theseus_hd_united_video_details (Bilibili HD 2.0.1). */
     private static final int VIDEO_PLAYER_PANE_ID = 0x7f090978;
     private static final int VIDEO_CONTENT_PANE_ID = 0x7f090931;
+    private static final int VIDEO_FULLSCREEN_BACK_ID = 0x7f090348;
 
     /* IDs from bili_app_fragment_hd_mine (Bilibili HD 2.0.1). */
     private static final int MINE_LEFT_PANE_ID = 0x7f09143c;
@@ -103,6 +105,9 @@ public class Hook implements IXposedHookLoadPackage {
     private static final String LIVE_RECOMMEND_TAG = "bilihd_hide_live_recommend";
 
     private static volatile boolean sUgcFullscreen = false;
+    private static volatile WeakReference<Activity> sVideoActivity =
+            new WeakReference<>(null);
+    private static volatile boolean sVideoFullscreenUi = false;
     private static final WeakHashMap<View, Boolean> sMineExpanded = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> sTopIconsMoved = new WeakHashMap<>();
     private static volatile boolean sBangumiFullscreen = false;
@@ -212,14 +217,19 @@ public class Hook implements IXposedHookLoadPackage {
                             // 竖屏时把播放器铺满上方，由 applyVideoPortraitLayout
                             // 把内容面板移到下方；全屏时仍允许横屏。
                             if (UGC_VIDEO_ACTIVITY.equals(name)) {
-                                param.args[0] = (sUgcFullscreen
-                                        && !isPortraitRequest(requested))
-                                        ? SENSOR_LANDSCAPE : PORTRAIT;
-                                return;
-                            }
-                            if (LIVE_ROOM_ACTIVITY.equals(name)
-                                    || LIVE_ROOM_TRANSLUCENT_ACTIVITY.equals(name)) {
-                                param.args[0] = PORTRAIT;
+                                if (isPortraitRequest(requested)) {
+                                    param.args[0] = PORTRAIT;
+                                } else if (requested == 2 || requested == 4
+                                        || requested == 6) {
+                                    // 全屏按钮通常显式请求横屏，直接放行；
+                                    // 详情页启动不会用这些值。
+                                    param.args[0] = requested;
+                                } else {
+                                    boolean full = sUgcFullscreen
+                                            || isWindowFullscreen(activity);
+                                    param.args[0] = full
+                                            ? SENSOR_LANDSCAPE : PORTRAIT;
+                                }
                                 return;
                             }
 
@@ -261,7 +271,9 @@ public class Hook implements IXposedHookLoadPackage {
                             if (activity != null
                                     && UGC_VIDEO_ACTIVITY.equals(
                                             activity.getClass().getName())
-                                    && !sUgcFullscreen) {
+                                    && !sUgcFullscreen
+                                    && !sVideoFullscreenUi
+                                    && !isWindowFullscreen(activity)) {
                                 applyVideoPortraitLayout(activity);
                             }
                         }
@@ -297,11 +309,10 @@ public class Hook implements IXposedHookLoadPackage {
         }
 
         if (UGC_VIDEO_ACTIVITY.equals(name)) {
-            if (!sUgcFullscreen) {
-                try {
-                    activity.setRequestedOrientation(PORTRAIT);
-                } catch (Throwable ignored) {
-                }
+            sVideoActivity = new WeakReference<>(activity);
+            installVideoFullscreenListener(activity);
+            if (!sUgcFullscreen && !sVideoFullscreenUi
+                    && !isWindowFullscreen(activity)) {
                 applyVideoPortraitLayout(activity);
             }
             return;
@@ -961,6 +972,39 @@ public class Hook implements IXposedHookLoadPackage {
         right.requestLayout();
     }
 
+
+    private static void installVideoFullscreenListener(final Activity activity) {
+        final View decor = activity.getWindow().getDecorView();
+        if (decor == null || decor.getTag() != null) {
+            return;
+        }
+        decor.setTag("bilihd_video_listener");
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        // 控件隐藏时 back 仍留在全屏布局里；用“是否存在”
+                        // 判断全屏，不能用 isShown()。
+                        View back = decor.findViewById(VIDEO_FULLSCREEN_BACK_ID);
+                        boolean full = back != null;
+                        if (full == sVideoFullscreenUi) {
+                            return;
+                        }
+                        sVideoFullscreenUi = full;
+                        try {
+                            activity.setRequestedOrientation(full
+                                    ? SENSOR_LANDSCAPE : PORTRAIT);
+                        } catch (Throwable ignored) {
+                        }
+                        if (full) {
+                            applyVideoFullscreenLayout(activity);
+                        } else {
+                            applyVideoPortraitLayout(activity);
+                        }
+                    }
+                });
+    }
+
     /**
      * Turn the HD split layout (player | content) into a portrait
      * player-on-top layout by rewriting the two ConstraintLayout children.
@@ -968,6 +1012,30 @@ public class Hook implements IXposedHookLoadPackage {
      * player pane: full width, 16:9 height, pinned to top
      * content pane: full width, below player, fills the rest
      */
+
+    private static void applyVideoFullscreenLayout(Activity activity) {
+        try {
+            View player = activity.findViewById(VIDEO_PLAYER_PANE_ID);
+            if (player == null) {
+                return;
+            }
+            ViewGroup.LayoutParams params = player.getLayoutParams();
+            params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            params.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            setConstraint(params, "startToStart", 0);
+            setConstraint(params, "endToEnd", 0);
+            setConstraint(params, "topToTop", 0);
+            setConstraint(params, "bottomToBottom", 0);
+            setConstraint(params, "leftToRight", -1);
+            setConstraint(params, "rightToLeft", -1);
+            setConstraint(params, "horizontalWeight", 0f);
+            player.setLayoutParams(params);
+            player.requestLayout();
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "video fullscreen layout failed");
+        }
+    }
+
     private static void applyVideoPortraitLayout(Activity activity) {
         try {
         if (activity == null) {
@@ -1058,6 +1126,20 @@ public class Hook implements IXposedHookLoadPackage {
                     }
                     if (owner == 1) {
                         sUgcFullscreen = fullscreen;
+                        final Activity video = sVideoActivity.get();
+                        final boolean fs = fullscreen;
+                        if (video != null) {
+                            video.runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try {
+                                        video.setRequestedOrientation(fs
+                                                ? SENSOR_LANDSCAPE : PORTRAIT);
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                            });
+                        }
                     } else {
                         sBangumiFullscreen = fullscreen;
                     }
